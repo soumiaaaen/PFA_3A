@@ -93,6 +93,15 @@ Valeur par défaut proposée, à confirmer :
 
 ## Règles de périmètre à confirmer
 
+### Décision temporaire pour l'étape absences
+
+- Pour l'instant, `CHEF_DEPARTEMENT`, `CHEF_FILIERE` et `ADMIN`
+  reçoivent `403` sur les endpoints d'absence.
+- Cette restriction est temporaire : le périmètre exact de consultation
+  et de modification doit être confirmé par l'école.
+- `ENSEIGNANT` est autorisé uniquement pour ses séances.
+- `ETUDIANT` est autorisé uniquement pour ses propres absences.
+
 - Un enseignant peut-il consulter toutes les absences de sa filière ou
   uniquement celles de ses séances ?
 - Un chef de filière peut-il modifier les absences ?

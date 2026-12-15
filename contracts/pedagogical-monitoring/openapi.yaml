@@ -624,7 +624,7 @@ components:
 
     AttendanceHistory:
       type: object
-      required: [id, attendanceId, oldStatus, newStatus, changedAt, changedBy]
+      required: [id, attendanceId, newStatus, changedAt, changedBy]
       properties:
         id:
           type: string
@@ -633,7 +633,8 @@ components:
           type: string
           format: uuid
         oldStatus:
-          $ref: '#/components/schemas/AttendanceStatus'
+          type: [string, 'null']
+          enum: [PRESENT, ABSENT, null]
         newStatus:
           $ref: '#/components/schemas/AttendanceStatus'
         changedAt:

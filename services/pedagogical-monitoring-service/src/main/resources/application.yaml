@@ -27,3 +27,16 @@ app:
     issuer: ensias-admin-academic
   internal:
     api-key: ${INTERNAL_API_KEY:dev-internal-key-change-me}
+  administration:
+    base-url: ${ADMINISTRATION_ACADEMIC_BASE_URL:http://localhost:8081}
+  planning:
+    base-url: ${PLANNING_BASE_URL:http://localhost:8082}
+    stub:
+      session-id: ${PLANNING_STUB_SESSION_ID:4adff962-c586-4dc7-8b4f-8c5e99db66a4}
+      group-id: ${PLANNING_STUB_GROUP_ID:1d6e6de6-8103-4a18-bfcd-a7a7f82c6ec2}
+      teacher-user-id: ${PLANNING_STUB_TEACHER_USER_ID:857ffd73-996b-4bed-bf10-781446ca88db}
+      element-id: ${PLANNING_STUB_ELEMENT_ID:90ee8673-b9cc-4e9f-b29a-a8919da2877f}
+      period-id: ${PLANNING_STUB_PERIOD_ID:bc857df3-75ee-4dd3-a4af-f9cf09b22537}
+      start-at: ${PLANNING_STUB_START_AT:2026-12-14T10:30:00Z}
+      end-at: ${PLANNING_STUB_END_AT:2026-12-14T12:30:00Z}
+      status: ${PLANNING_STUB_STATUS:CONFIRMED}
