@@ -1,0 +1,29 @@
+server:
+  port: ${SERVER_PORT:8083}
+
+spring:
+  application:
+    name: pedagogical-monitoring-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/ensias?currentSchema=pedagogical_monitoring}
+    username: ${SPRING_DATASOURCE_USERNAME:pedagogical_monitoring_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:pedagogical_monitoring_pwd}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.default_schema: pedagogical_monitoring
+  flyway:
+    schemas: pedagogical_monitoring
+    default-schema: pedagogical_monitoring
+
+management:
+  endpoints.web.exposure.include: health,info
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:dev-secret-change-me-au-moins-32-caracteres!!}
+    issuer: ensias-admin-academic
+  internal:
+    api-key: ${INTERNAL_API_KEY:dev-internal-key-change-me}

@@ -1,0 +1,2 @@
+CREATE USER pedagogical_monitoring_user WITH PASSWORD 'pedagogical_monitoring_pwd';
+CREATE SCHEMA pedagogical_monitoring AUTHORIZATION pedagogical_monitoring_user;

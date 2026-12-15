@@ -34,5 +34,21 @@ services:
     ports:
       - "8081:8081"
 
+  pedagogical-monitoring-service:
+    build: ../services/pedagogical-monitoring-service
+    container_name: ensias-pedagogical-monitoring
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: ${PEDAGOGICAL_MONITORING_PORT:-8083}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ensias?currentSchema=pedagogical_monitoring
+      SPRING_DATASOURCE_USERNAME: pedagogical_monitoring_user
+      SPRING_DATASOURCE_PASSWORD: ${PEDAGOGICAL_MONITORING_DB_PASSWORD:-pedagogical_monitoring_pwd}
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+    ports:
+      - "${PEDAGOGICAL_MONITORING_PORT:-8083}:${PEDAGOGICAL_MONITORING_PORT:-8083}"
+
 volumes:
   pgdata:

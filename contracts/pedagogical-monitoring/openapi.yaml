@@ -1,0 +1,893 @@
+openapi: 3.1.0
+info:
+  title: Pedagogical Monitoring API
+  version: v1
+  description: |
+    Contrat proposé pour le service n°3.
+
+    Ce fichier est une proposition de travail, pas une implémentation.
+    Le port `8083`, les statuts et les valeurs par défaut sont marqués
+    comme proposés dans `decisions.md` et doivent être confirmés.
+
+servers:
+  # PROPOSITION — port à confirmer avec l'équipe.
+  - url: http://localhost:8083
+    description: Développement local proposé
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Absences
+  - name: Progression
+  - name: Volumes
+  - name: Notifications
+  - name: Dashboards
+
+paths:
+  /api/absences:
+    get:
+      tags: [Absences]
+      operationId: listAbsences
+      summary: Liste les absences accessibles à l'utilisateur
+      description: |
+        Rôles autorisés : ADMIN, CHEF_DEPARTEMENT, CHEF_FILIERE,
+        ENSEIGNANT et ETUDIANT.
+        Périmètre : ADMIN voit tout ; chef de département, son département ;
+        chef de filière, sa filière ; enseignant, ses séances ; étudiant,
+        uniquement ses propres absences.
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/StudentUserId'
+        - $ref: '#/components/parameters/GroupId'
+        - $ref: '#/components/parameters/PeriodId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Liste des absences
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Attendance'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Absences]
+      operationId: upsertAttendance
+      summary: Crée ou met à jour une absence pour une séance
+      description: |
+        Rôles autorisés : ENSEIGNANT (proposition).
+        Périmètre : uniquement une séance dont l'enseignant est
+        responsable. L'upsert est idempotent pour une même
+        `(sessionId, studentUserId)`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceUpsert'
+      responses:
+        '200':
+          description: Absence créée ou mise à jour
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attendance'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            Conflit sur l'upsert d'absence.
+
+            Retourne 409 lorsque deux requêtes concurrentes tentent de créer
+            la même paire `(sessionId, studentUserId)`, ou lorsque l'absence
+            est verrouillée parce que la séance est clôturée/validée et ne
+            peut plus être modifiée. Le 409 ne signifie pas que la paire
+            existe déjà comme résultat normal : l'upsert doit mettre à jour
+            une ligne existante lorsque aucun verrou métier ne s'applique.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /api/absences/bulk:
+    post:
+      tags: [Absences]
+      operationId: upsertAttendanceBulk
+      summary: Saisit l'appel pour plusieurs étudiants
+      description: |
+        Rôles autorisés : ENSEIGNANT (proposition).
+        Périmètre : uniquement les étudiants du groupe de ses séances.
+        Une erreur de conflit annule le lot afin d'éviter une saisie
+        partielle.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceBulkUpsert'
+      responses:
+        '200':
+          description: Appel enregistré
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Attendance'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/absences/{id}/history:
+    get:
+      tags: [Absences]
+      operationId: attendanceHistory
+      summary: Consulte l'historique de modification d'une absence
+      description: |
+        Rôles autorisés : ADMIN, CHEF_DEPARTEMENT, CHEF_FILIERE,
+        ENSEIGNANT et ETUDIANT.
+        Périmètre : même périmètre que la consultation de l'absence
+        correspondante.
+      parameters:
+        - $ref: '#/components/parameters/AttendanceId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Historique chronologique
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AttendanceHistory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/absences/{id}/justification:
+    put:
+      tags: [Absences]
+      operationId: submitJustification
+      summary: Soumet ou remplace le justificatif d'une absence
+      description: |
+        OPTIONNEL — fonctionnalité à confirmer par l'école ; EF-11 ne
+        demande pas explicitement de justificatif.
+        Rôles autorisés proposés : ETUDIANT pour sa propre absence.
+        Périmètre : uniquement l'absence de l'étudiant connecté.
+        Les rôles de validation et la transformation de l'absence en
+        « justifiée » restent à confirmer.
+      parameters:
+        - $ref: '#/components/parameters/AttendanceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JustificationUpsert'
+      responses:
+        '200':
+          description: Justificatif enregistré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Justification'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/progress:
+    get:
+      tags: [Progression]
+      operationId: listProgress
+      summary: Liste la progression pédagogique accessible
+      description: |
+        Rôles autorisés : ADMIN, CHEF_DEPARTEMENT, CHEF_FILIERE,
+        ENSEIGNANT et ETUDIANT.
+        Périmètre : ADMIN voit tout ; chef de département, son département ;
+        chef de filière, sa filière ; enseignant, ses éléments/séances ;
+        étudiant, la progression du groupe auquel il appartient.
+      parameters:
+        - $ref: '#/components/parameters/ElementId'
+        - $ref: '#/components/parameters/GroupId'
+        - $ref: '#/components/parameters/PeriodId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Entrées de progression
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LessonProgress'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Progression]
+      operationId: createProgress
+      summary: Ajoute une entrée de progression
+      description: |
+        Rôles autorisés : ENSEIGNANT (proposition).
+        Périmètre : uniquement une séance dont l'enseignant est
+        responsable, avec élément, groupe et période cohérents.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LessonProgressCreate'
+      responses:
+        '201':
+          description: Progression créée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LessonProgress'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/progress/{id}:
+    patch:
+      tags: [Progression]
+      operationId: updateProgress
+      summary: Corrige une entrée de progression
+      description: |
+        Rôles autorisés : ENSEIGNANT (proposition).
+        Périmètre : uniquement une entrée créée pour une séance dont
+        l'enseignant est responsable.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LessonProgressUpdate'
+      responses:
+        '200':
+          description: Progression mise à jour
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LessonProgress'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/volumes:
+    get:
+      tags: [Volumes]
+      operationId: listVolumes
+      summary: Consulte les volumes prévus, réalisés et restants
+      description: |
+        Rôles autorisés : ADMIN, CHEF_DEPARTEMENT, CHEF_FILIERE et
+        ENSEIGNANT.
+        Périmètre : ADMIN voit tout ; chef de département, son département ;
+        chef de filière, sa filière ; enseignant, uniquement ses affectations.
+      parameters:
+        - $ref: '#/components/parameters/PeriodId'
+        - $ref: '#/components/parameters/ElementId'
+        - $ref: '#/components/parameters/TeacherUserId'
+        - $ref: '#/components/parameters/GroupId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Volumes calculés depuis la projection
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Volume'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: Liste les notifications de l'utilisateur connecté
+      description: |
+        Rôles autorisés : tous les rôles authentifiés.
+        Périmètre : uniquement les notifications dont le destinataire est
+        l'utilisateur connecté.
+      parameters:
+        - name: unreadOnly
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Notifications ciblées
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/notifications/{id}/read:
+    patch:
+      tags: [Notifications]
+      operationId: markNotificationRead
+      summary: Marque une notification comme lue
+      description: |
+        Rôles autorisés : tous les rôles authentifiés.
+        Périmètre : uniquement une notification dont le destinataire est
+        l'utilisateur connecté.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Notification marquée comme lue
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/dashboard-projections:
+    get:
+      tags: [Dashboards]
+      operationId: listDashboardProjections
+      summary: Lit les projections de dashboard mises à jour par événements
+      description: |
+        Les dashboards lisent cette projection et ne recalculent pas les
+        indicateurs dans la requête HTTP. La projection est mise à jour
+        de façon idempotente par les consommateurs d'événements.
+
+        Rôles autorisés : ADMIN, CHEF_DEPARTEMENT et CHEF_FILIERE.
+        Périmètre : ADMIN voit tout ; chef de département, son département ;
+        chef de filière, sa filière.
+      parameters:
+        - $ref: '#/components/parameters/PeriodId'
+        - name: scopeId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: scope
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [PROGRAM, DEPARTMENT]
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Projections de dashboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DashboardProjection'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    AttendanceId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SessionId:
+      name: sessionId
+      in: query
+      schema:
+        type: string
+        format: uuid
+    StudentUserId:
+      name: studentUserId
+      in: query
+      schema:
+        type: string
+        format: uuid
+    GroupId:
+      name: groupId
+      in: query
+      schema:
+        type: string
+        format: uuid
+    PeriodId:
+      name: periodId
+      in: query
+      schema:
+        type: string
+        format: uuid
+    ElementId:
+      name: elementId
+      in: query
+      schema:
+        type: string
+        format: uuid
+    TeacherUserId:
+      name: teacherUserId
+      in: query
+      schema:
+        type: string
+        format: uuid
+    Page:
+      name: page
+      in: query
+      description: Numéro de page, en commençant à 0.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      description: Nombre d'éléments par page.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    BadRequest:
+      description: Données invalides
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: Conflit métier ou doublon
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Accès interdit par les droits ou le périmètre
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Jeton JWT absent, invalide ou expiré
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Ressource introuvable
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: string
+
+    AttendanceStatus:
+      type: string
+      # PROPOSITION — à confirmer par l'école.
+      enum: [PRESENT, ABSENT]
+      description: Valeurs proposées, à confirmer.
+
+    AttendanceUpsert:
+      type: object
+      required: [sessionId, studentUserId, status]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        studentUserId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/AttendanceStatus'
+        comment:
+          type: string
+          maxLength: 1000
+
+    AttendanceBulkUpsert:
+      type: object
+      required: [sessionId, entries]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        entries:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [studentUserId, status]
+            properties:
+              studentUserId:
+                type: string
+                format: uuid
+              status:
+                $ref: '#/components/schemas/AttendanceStatus'
+              comment:
+                type: string
+                maxLength: 1000
+
+    Attendance:
+      type: object
+      required: [id, sessionId, studentUserId, status, recordedAt, recordedBy]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        studentUserId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/AttendanceStatus'
+        comment:
+          type: string
+        recordedAt:
+          type: string
+          format: date-time
+        recordedBy:
+          type: string
+          format: uuid
+        justification:
+          $ref: '#/components/schemas/Justification'
+
+    AttendanceHistory:
+      type: object
+      required: [id, attendanceId, oldStatus, newStatus, changedAt, changedBy]
+      properties:
+        id:
+          type: string
+          format: uuid
+        attendanceId:
+          type: string
+          format: uuid
+        oldStatus:
+          $ref: '#/components/schemas/AttendanceStatus'
+        newStatus:
+          $ref: '#/components/schemas/AttendanceStatus'
+        changedAt:
+          type: string
+          format: date-time
+        changedBy:
+          type: string
+          format: uuid
+
+    JustificationStatus:
+      type: string
+      # PROPOSITION — à confirmer par l'école.
+      enum: [PENDING, APPROVED, REJECTED]
+      description: Valeurs proposées, à confirmer.
+
+    JustificationUpsert:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        documentUrl:
+          type: string
+          format: uri
+
+    Justification:
+      type: object
+      required: [id, status, reason, submittedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/JustificationStatus'
+        reason:
+          type: string
+        documentUrl:
+          type: string
+          format: uri
+        submittedAt:
+          type: string
+          format: date-time
+        reviewedAt:
+          type: string
+          format: date-time
+        reviewedBy:
+          type: string
+          format: uuid
+
+    LessonProgressCreate:
+      type: object
+      required: [sessionId, elementId, groupId, periodId, topics, taughtAt]
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        elementId:
+          type: string
+          format: uuid
+        groupId:
+          type: string
+          format: uuid
+        periodId:
+          type: string
+          format: uuid
+        topics:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        completionPercent:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+        comments:
+          type: string
+          maxLength: 4000
+        taughtAt:
+          type: string
+          format: date-time
+
+    LessonProgressUpdate:
+      type: object
+      properties:
+        topics:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        completionPercent:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+        comments:
+          type: string
+          maxLength: 4000
+        taughtAt:
+          type: string
+          format: date-time
+
+    LessonProgress:
+      type: object
+      required: [id, sessionId, elementId, groupId, periodId, topics, taughtAt, recordedAt, recordedBy]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        elementId:
+          type: string
+          format: uuid
+        groupId:
+          type: string
+          format: uuid
+        periodId:
+          type: string
+          format: uuid
+        topics:
+          type: string
+        completionPercent:
+          type: number
+          format: double
+        comments:
+          type: string
+        taughtAt:
+          type: string
+          format: date-time
+        recordedAt:
+          type: string
+          format: date-time
+        recordedBy:
+          type: string
+          format: uuid
+
+    Volume:
+      type: object
+      required:
+        - elementId
+        - teacherUserId
+        - groupId
+        - periodId
+        - plannedHours
+        - realizedHours
+        - remainingHours
+        - status
+      properties:
+        elementId:
+          type: string
+          format: uuid
+        teacherUserId:
+          type: string
+          format: uuid
+        groupId:
+          type: string
+          format: uuid
+        periodId:
+          type: string
+          format: uuid
+        plannedHours:
+          type: number
+          format: double
+        realizedHours:
+          type: number
+          format: double
+        remainingHours:
+          type: number
+          format: double
+        status:
+          type: string
+          # PROPOSITION — à confirmer par l'école.
+          enum: [ON_TRACK, AT_RISK, OVER_TARGET]
+
+    NotificationType:
+      type: string
+      # PROPOSITION — à confirmer par l'école.
+      enum: [SESSION_RESCHEDULED, CATCH_UP_APPROVED, ABSENCE, DOCUMENT_PUBLISHED, HOUR_THRESHOLD]
+
+    Notification:
+      type: object
+      required: [id, recipientUserId, type, title, message, createdAt, readAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        recipientUserId:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        title:
+          type: string
+        message:
+          type: string
+        sourceEventId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        readAt:
+          type: [string, 'null']
+          format: date-time
+
+    DashboardProjection:
+      type: object
+      required:
+        - id
+        - scope
+        - scopeId
+        - periodId
+        - plannedHours
+        - realizedHours
+        - remainingHours
+        - rescheduledSessions
+        - progressPercent
+        - unreadAlerts
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          type: string
+          enum: [PROGRAM, DEPARTMENT]
+        scopeId:
+          type: string
+          format: uuid
+        periodId:
+          type: string
+          format: uuid
+        plannedHours:
+          type: number
+          format: double
+        realizedHours:
+          type: number
+          format: double
+        remainingHours:
+          type: number
+          format: double
+        rescheduledSessions:
+          type: integer
+          minimum: 0
+        progressPercent:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+        unreadAlerts:
+          type: integer
+          minimum: 0
+        updatedAt:
+          type: string
+          format: date-time
